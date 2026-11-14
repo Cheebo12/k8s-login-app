@@ -1,10 +1,21 @@
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: Service
 metadata:
-  name: mongo-deployment
-  labels:
-    app: mongo
+  name: mongodb-service
 spec:
+  clusterIP: None            # headless, required by the StatefulSet
+  selector:
+    app: mongo
+  ports:
+  - port: 27017
+    targetPort: 27017
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+spec:
+  serviceName: mongodb-service
   replicas: 1
   selector:
     matchLabels:
@@ -29,7 +40,10 @@ spec:
           valueFrom:
             secretKeyRef:
               name: mongo-secret
-              key: mongo-password  
+              key: mongo-password
+        volumeMounts:
+        - name: mongo-data
+          mountPath: /data/db
         resources:
           requests:
             cpu: "200m"
@@ -37,15 +51,11 @@ spec:
           limits:
             cpu: "1000m"
             memory: "1Gi"
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: mongodb-service
-spec:
-  selector:
-    app: mongo
-  ports:
-    - protocol: TCP
-      port: 27017
-      targetPort: 27017
+  volumeClaimTemplates:
+  - metadata:
+      name: mongo-data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 1Gi
