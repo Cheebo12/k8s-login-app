@@ -1,9 +1,12 @@
+const bcrypt = require("bcryptjs");
 const dbUser = process.env.MONGO_USER;
 const dbPass = process.env.MONGO_PASS;
 const dbHost = process.env.MONGO_HOST || "mongodb-service"; 
+const mongoose = require("mongoose");
 
 async function main() {
   try {
+    
     // 2. Use the variable instead of hardcoding the name
     await mongoose.connect(
         `mongodb://${dbUser}:${dbPass}@${dbHost}:27017/simple-login-app?authSource=admin`

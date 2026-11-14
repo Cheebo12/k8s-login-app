@@ -56,4 +56,22 @@ app.post("/login", async (req, res) => {
   res.send("Login successful!");
 });
 
-app.listen(3000, () => console.log("Server running on port 3000"));
+const server =app.listen(3000, () => console.log("Server running on port 3000"));
+
+// Graceful shutdown(SIGTERM)
+process.on('SIGTERM', () => {
+  console.log('SIGTERM signal received: closing HTTP server');
+  server.close(() => {
+  console.log('HTTP server closed');
+  
+    mongoose.connection.close(false)
+      .then(() => {
+        console.log('MongoDB connection closed');
+        process.exit(0);
+      })
+      .catch((err) => {
+        console.error("MongoDB close error:", err);
+        process.exit(1);
+      });
+    });
+  });

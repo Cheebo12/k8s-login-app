@@ -11,4 +11,4 @@ RUN npm install
 COPY . .
 
 EXPOSE 3000
-CMD ["/bin/sh", "-c", "node createuser.js && node server.js"]
+CMD ["/bin/sh", "-c", "node createuser.js && exec node server.js"]
