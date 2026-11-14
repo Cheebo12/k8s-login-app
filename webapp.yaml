@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
       - name: webapp
-        image: cheebo1/login-app:v1
+        image: cheebo1/login-app:64a1434
         imagePullPolicy: Always 
         ports:
         - containerPort: 3000
