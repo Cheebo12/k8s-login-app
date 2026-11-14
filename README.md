@@ -63,17 +63,11 @@ kubectl logs -l app=webapp
 # Get detailed info about a pod
 kubectl describe pod {pod-name}
 ```
-### 5. Update Credentials
-
-#### If you update the username or password in mongo-secret.yaml then apply
-```bash
-kubectl apply -f mongo-secret.yaml
-```
 #### Restart Webapp 
 ```bash
 kubectl rollout restart deployment webapp-deployment
 ```
 #### Restart MongoDB Pod
 ```bash
-kubectl delete pod -l app=mongo
+kubectl delete pod mongo-0
 ```
