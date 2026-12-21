@@ -1,0 +1,23 @@
+# Apply with:  kubectl apply -k k8s/     (or ./deploy.sh, which also sets the image tag)
+# The Secret is not listed here: it is git-ignored and applied on its own
+# (see mongo-secret.example.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: login-app
+resources:
+  - namespace.yaml
+  - mongo-config.yaml
+  - mongo.yaml
+  - webapp.yaml
+configMapGenerator:
+  - name: mongo-init
+    files:
+      - mongo-init.js
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: login-app
+      app.kubernetes.io/managed-by: kustomize
+    includeTemplates: true
+images:
+  - name: cheebo1/login-app
+    newTag: latest               # deploy.sh replaces this with the git commit hash

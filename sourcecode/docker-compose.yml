@@ -1,26 +1,51 @@
-version: "3.9"
+# Local run without Kubernetes: same setup as the cluster.
+#   cp .env.example .env    # set your own values
+#   docker compose up --build
+# Then open http://localhost:3000
+x-db-env: &db-env
+  MONGO_APP_USER: ${MONGO_APP_USER:?set it in .env}
+  MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set it in .env}
+  MONGO_HOST: mongodb
+  MONGO_PORT: "27017"
 
 services:
-  app:
+  mongodb:
+    image: mongo:7.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set it in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set it in .env}
+      MONGO_APP_USER: ${MONGO_APP_USER}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
+    volumes:
+      - ../k8s/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 20
+
+  # Same job as the initContainer in Kubernetes: runs once, then exits
+  createuser:
     build: .
-    image: cheebo1/login-app:v12
-    container_name: login-app
+    image: login-app:local
+    command: ["node", "createuser.js"]
+    environment:
+      <<: *db-env
+      LOGIN_USER: ${LOGIN_USER:?set it in .env}
+      LOGIN_PASSWORD: ${LOGIN_PASSWORD:?set it in .env}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  app:
+    image: login-app:local
     ports:
       - "3000:3000"
-    environment:
-      - MONGO_USER=mongouser
-      - MONGO_PASS=mongopassword
-      - MONGO_HOST=mongodb 
-      - MONGO_PORT=27017
+    environment: *db-env
     depends_on:
-      - mongodb
+      createuser:
+        condition: service_completed_successfully
 
-  mongodb:
-    image: mongo:7
-    container_name: mongodb
-    restart: always
-    environment:
-      - MONGO_INITDB_ROOT_USERNAME=mongouser
-      - MONGO_INITDB_ROOT_PASSWORD=mongopassword
-    ports:
-      - "27017:27017"
+volumes:
+  mongo-data:

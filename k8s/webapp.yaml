@@ -1,0 +1,127 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webapp-deployment
+  labels:
+    app.kubernetes.io/name: webapp
+    app.kubernetes.io/component: web
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0          # keep both pods serving during a rollout
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: webapp
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: webapp
+        app.kubernetes.io/component: web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000          # the "node" user from the Dockerfile
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Creates or updates the web login user before the server starts
+      initContainers:
+      - name: create-user
+        image: cheebo1/login-app   # tag set by kustomization.yaml / deploy.sh
+        imagePullPolicy: IfNotPresent
+        command: ["node", "createuser.js"]
+        env:
+        - name: MONGO_APP_USER
+          valueFrom:
+            secretKeyRef: { name: mongo-secret, key: mongo-app-user }
+        - name: MONGO_APP_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: mongo-secret, key: mongo-app-password }
+        - name: MONGO_HOST
+          valueFrom:
+            configMapKeyRef: { name: mongo-config, key: mongo-url }
+        - name: LOGIN_USER
+          valueFrom:
+            secretKeyRef: { name: mongo-secret, key: login-user }
+        - name: LOGIN_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: mongo-secret, key: login-password }
+        securityContext: &hardened
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources: &resources
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "256Mi"
+      containers:
+      - name: webapp
+        image: cheebo1/login-app   # tag set by kustomization.yaml / deploy.sh
+        imagePullPolicy: IfNotPresent  # tags are git commit hashes and never change
+        ports:
+        - containerPort: 3000
+        # Only the app's database user: the web login password stays in the initContainer
+        env:
+        - name: MONGO_APP_USER
+          valueFrom:
+            secretKeyRef: { name: mongo-secret, key: mongo-app-user }
+        - name: MONGO_APP_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: mongo-secret, key: mongo-app-password }
+        - name: MONGO_HOST
+          valueFrom:
+            configMapKeyRef: { name: mongo-config, key: mongo-url }
+        - name: MONGO_PORT
+          value: "27017"
+        readinessProbe:
+          httpGet: { path: /readyz, port: 3000 }
+          periodSeconds: 5
+          failureThreshold: 2
+        livenessProbe:
+          httpGet: { path: /healthz, port: 3000 }
+          initialDelaySeconds: 5
+          periodSeconds: 20
+          failureThreshold: 3
+        securityContext: *hardened
+        resources: *resources
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webapp-service
+  labels:
+    app.kubernetes.io/name: webapp
+    app.kubernetes.io/component: web
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: webapp
+    app.kubernetes.io/component: web
+  ports:
+    - protocol: TCP
+      port: 3000
+      targetPort: 3000
+      nodePort: 30100
+---
+# At most one web pod may be taken down at a time by voluntary disruptions
+# such as node drains, so the app stays up.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: webapp-pdb
+  labels:
+    app.kubernetes.io/name: webapp
+    app.kubernetes.io/component: web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: webapp
+      app.kubernetes.io/component: web

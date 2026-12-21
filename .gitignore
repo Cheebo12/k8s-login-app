@@ -15,3 +15,9 @@ npm-debug.log*
 
 # Local environment secrets
 .env
+
+# Real Kubernetes Secret (use mongo-secret.example.yaml as the template)
+mongo-secret.yaml
+
+# Temporary Kustomize overlay created by deploy.sh
+.deploy-overlay.*/

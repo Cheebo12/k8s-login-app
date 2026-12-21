@@ -4,6 +4,8 @@ npm-debug.log
 .git
 .gitignore
 .env
-mongodb-mongosh_*.deb
+.env.*
+*.deb
+test
 docker-compose.yml
 Dockerfile

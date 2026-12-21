@@ -1,45 +1,71 @@
+// Runs once per pod as a Kubernetes initContainer, before server.js starts.
+// Makes sure the web login user (LOGIN_USER / LOGIN_PASSWORD) exists with the
+// current password. It connects as the app's own MongoDB user, not as root.
+// Exits non-zero on failure, so the pod doesn't start and Kubernetes retries.
 const bcrypt = require("bcryptjs");
-const dbUser = process.env.MONGO_USER;
-const dbPass = process.env.MONGO_PASS;
-const dbHost = process.env.MONGO_HOST || "mongodb-service"; 
 const mongoose = require("mongoose");
+const { mongoUri } = require("./db");
+const User = require("./user");
 
-async function main() {
-  try {
-    
-    // 2. Use the variable instead of hardcoding the name
-    await mongoose.connect(
-        `mongodb://${dbUser}:${dbPass}@${dbHost}:27017/simple-login-app?authSource=admin`
+const loginUser = process.env.LOGIN_USER;
+const loginPass = process.env.LOGIN_PASSWORD;
+
+const MAX_TRIES = 20;
+const RETRY_MS = 3000;
+
+async function connectWithRetry() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await mongoose.connect(mongoUri(), { serverSelectionTimeoutMS: 5000 });
+      return;
+    } catch (err) {
+      if (/auth/i.test(err.message)) {
+        // Retrying won't help: MongoDB rejects the app user's credentials.
+        console.error(
+          "MongoDB rejected the app user from mongo-secret. MongoDB only creates users " +
+          "when its volume is empty, so changing the Secret alone is not enough. " +
+          "See 'Change the credentials' in README.md."
         );
-    console.log("MongoDB connected");
-
-    const User = mongoose.model(
-      "User",
-      new mongoose.Schema({
-        username: String,
-        password: String,
-      })
-    );
-
-    const adminExists = await User.findOne({ username: dbUser });
-
-    if (adminExists) {
-      console.log("Admin already exists:", adminExists);
-    } else {
-      const hash = await bcrypt.hash(dbPass, 10);
-
-      const admin = await User.create({
-        username: dbUser,
-        password: hash,
-      });
-
-      console.log("Created admin user from secret");
+        throw err;
+      }
+      if (attempt >= MAX_TRIES) throw err;
+      console.log(`MongoDB not reachable yet (try ${attempt}/${MAX_TRIES}): ${err.message}`);
+      await new Promise((r) => setTimeout(r, RETRY_MS));
     }
-  } catch (e) {
-    console.error(e);
-  } finally {
-    await mongoose.disconnect();
   }
 }
 
-main();
+async function syncLoginUser() {
+  const user = await User.findOne({ username: loginUser });
+  if (user && (await bcrypt.compare(loginPass, user.password))) {
+    console.log(`Login user "${loginUser}" is up to date`);
+    return;
+  }
+  const hash = await bcrypt.hash(loginPass, 10);
+  await User.updateOne({ username: loginUser }, { $set: { password: hash } }, { upsert: true });
+  console.log(`${user ? "Updated password of" : "Created"} login user "${loginUser}"`);
+}
+
+async function main() {
+  if (!loginUser || !loginPass) throw new Error("LOGIN_USER and LOGIN_PASSWORD must be set");
+  await connectWithRetry();
+  console.log("MongoDB connected");
+  await User.init(); // build the unique index on username
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await syncLoginUser();
+    } catch (err) {
+      // Another pod created the user at the same moment: check again.
+      if (err.code === 11000 && attempt < 3) continue;
+      throw err;
+    }
+  }
+}
+
+main()
+  .catch((err) => {
+    console.error("createuser failed:", err.message);
+    process.exitCode = 1;
+  })
+  .finally(() => mongoose.disconnect());
